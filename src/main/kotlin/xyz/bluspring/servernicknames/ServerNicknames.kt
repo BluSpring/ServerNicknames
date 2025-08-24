@@ -1,0 +1,237 @@
+package xyz.bluspring.servernicknames
+
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.mojang.brigadier.arguments.StringArgumentType
+import com.mojang.serialization.Codec
+import de.phyrone.brig.wrapper.literal
+import de.phyrone.brig.wrapper.runs
+import net.fabricmc.api.ModInitializer
+import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
+import net.fabricmc.fabric.api.networking.v1.PacketByteBufs
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
+import net.minecraft.commands.arguments.ComponentArgument
+import net.minecraft.commands.arguments.EntityArgument
+import net.minecraft.network.chat.Component
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
+import net.minecraft.resources.ResourceLocation
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.entity.player.Player
+import java.io.File
+
+class ServerNicknames : ModInitializer {
+    companion object {
+        val NICKNAME = AttachmentRegistry.createPersistent(
+            ResourceLocation("servernicknames", "nickname"),
+            Codec.STRING
+        )
+
+        val SYNC_NICKNAMES = ResourceLocation("servernicknames", "sync")
+
+        var Player.nickname: Component?
+            get() {
+                if (!this.hasAttached(NICKNAME))
+                    return null
+
+                return Component.Serializer.fromJson(this.getAttached(NICKNAME)!!)
+            }
+            set(value) {
+                if (value == null)
+                    this.removeAttached(NICKNAME)
+                else
+                    this.setAttached(NICKNAME, Component.Serializer.toJson(value))
+
+                if (this.server != null && this is ServerPlayer) {
+                    for (player in this.server!!.playerList.players) {
+                        player.connection.send(ClientboundPlayerInfoUpdatePacket(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME, this as ServerPlayer))
+                        this.syncNickname(player)
+                    }
+                }
+            }
+
+        fun Player.syncNickname(player: ServerPlayer) {
+            val buf = PacketByteBufs.create()
+            buf.writeUUID(this.uuid)
+            buf.writeBoolean(this.nickname != null)
+
+            if (this.nickname != null) {
+                buf.writeComponent(this.nickname!!)
+            }
+
+            ServerPlayNetworking.send(player, SYNC_NICKNAMES, buf)
+        }
+    }
+
+    override fun onInitialize() {
+        var existing = JsonObject()
+        val fakeNamesData = File("fakename_data.json")
+
+        if (fakeNamesData.exists()) {
+            existing = JsonParser.parseReader(fakeNamesData.reader()).asJsonObject
+        }
+
+        ServerPlayConnectionEvents.JOIN.register { listener, sender, server ->
+            try {
+                if (existing.has(listener.player.uuid.toString())) {
+                    listener.player.nickname = Component.literal(existing.get(listener.player.uuid.toString()).asString)
+
+                    existing.remove(listener.player.uuid.toString())
+                    fakeNamesData.writeText(existing.toString())
+                }
+
+                for (player in server.playerList.players) {
+                    player.syncNickname(listener.player)
+                    listener.player.syncNickname(player)
+                }
+            } catch (e: Throwable) {
+                e.printStackTrace()
+            }
+        }
+
+        CommandRegistrationCallback.EVENT.register { dispatcher, registryAccess, environment ->
+            dispatcher.literal("nick") {
+                literal("set") {
+                    argument("name", StringArgumentType.string()) {
+                        argument("player", EntityArgument.players()) {
+                            require { hasPermission(2) }
+                            runs { ctx ->
+                                val name = StringArgumentType.getString(ctx, "name")
+                                val players = EntityArgument.getPlayers(ctx, "player")
+
+                                for (player in players) {
+                                    player.nickname = Component.literal(name)
+                                }
+
+                                ctx.source.sendSystemMessage(Component.literal("Set ${if (players.size > 1) "${players.size} players" else "${players.first().gameProfile.name}'s"} nickname to $name"))
+                            }
+                        }
+
+                        runs { ctx ->
+                            val name = StringArgumentType.getString(ctx, "name")
+
+                            if (!ctx.source.isPlayer) {
+                                ctx.source.sendFailure(Component.literal("You are not a player!"))
+                                return@runs
+                            }
+
+                            ctx.source.playerOrException.nickname = Component.literal(name)
+                            ctx.source.sendSystemMessage(Component.literal("Set own nickname to $name"))
+                        }
+                    }
+                }
+
+                literal("setraw") {
+                    argument("name", ComponentArgument.textComponent()) {
+                        argument("player", EntityArgument.players()) {
+                            require { hasPermission(2) }
+                            runs { ctx ->
+                                val name = ComponentArgument.getComponent(ctx, "name")
+                                val players = EntityArgument.getPlayers(ctx, "player")
+
+                                for (player in players) {
+                                    player.nickname = name
+                                }
+
+                                ctx.source.sendSystemMessage(Component.literal("Set ${if (players.size > 1) "${players.size} players" else "${players.first().gameProfile.name}'s"} nickname to ").append(name))
+                            }
+                        }
+
+                        runs { ctx ->
+                            val name = ComponentArgument.getComponent(ctx, "name")
+
+                            if (!ctx.source.isPlayer) {
+                                ctx.source.sendFailure(Component.literal("You are not a player!"))
+                                return@runs
+                            }
+
+                            ctx.source.playerOrException.nickname = name
+                            ctx.source.sendSystemMessage(Component.literal("Set own nickname to ").append(name))
+                        }
+                    }
+                }
+
+                literal("get") {
+                    argument("player", EntityArgument.player()) {
+                        runs { ctx ->
+                            val player = EntityArgument.getPlayer(ctx, "player")
+
+                            if (player.nickname == null) {
+                                ctx.source.sendFailure(Component.literal("${player.gameProfile.name} doesn't have a nickname!"))
+                                return@runs
+                            }
+
+                            ctx.source.sendSystemMessage(Component.literal("Nickname of ${player.gameProfile.name} is ").append(player.nickname!!))
+                        }
+                    }
+
+                    runs { ctx ->
+                        if (!ctx.source.isPlayer) {
+                            ctx.source.sendFailure(Component.literal("You are not a player!"))
+                            return@runs
+                        }
+
+                        if (ctx.source.playerOrException.nickname == null) {
+                            ctx.source.sendFailure(Component.literal("You do not have a nickname!"))
+                            return@runs
+                        }
+
+                        ctx.source.sendSystemMessage(Component.literal("Your nickname is set to ").append(ctx.source.playerOrException.nickname!!))
+                    }
+                }
+
+                literal("realname") {
+                    argument("nickname", StringArgumentType.string()) {
+                        suggest { ctx ->
+                            for (player in ctx.source.server.playerList.players) {
+                                if (player.nickname != null)
+                                    this.suggest(player.nickname!!.string)
+                            }
+                        }
+                        runs { ctx ->
+                            val nickname = StringArgumentType.getString(ctx, "nickname")
+
+                            var results = 0
+                            for (player in ctx.source.server.playerList.players) {
+                                if (player.nickname != null && player.nickname!!.string == nickname) {
+                                    ctx.source.sendSystemMessage(Component.literal("The real name of ").append(player.nickname!!).append(" is ${player.gameProfile.name}."))
+                                    results++
+                                }
+                            }
+
+                            if (results == 0)
+                                ctx.source.sendFailure(Component.literal("Could not find a player by that name!"))
+                        }
+                    }
+                }
+
+                literal("reset") {
+                    argument("player", EntityArgument.players()) {
+                        require { hasPermission(2) }
+
+                        runs { ctx ->
+                            val players = EntityArgument.getPlayers(ctx, "player")
+
+                            for (player in players) {
+                                player.nickname = null
+                            }
+
+                            ctx.source.sendSystemMessage(Component.literal("Reset nickname of ${if (players.size > 1) "${players.size} players" else "${players.first().gameProfile.name}"} to default."))
+                        }
+                    }
+
+                    runs { ctx ->
+                        if (!ctx.source.isPlayer) {
+                            ctx.source.sendFailure(Component.literal("You are not a player!"))
+                            return@runs
+                        }
+
+                        ctx.source.playerOrException.nickname = null
+                        ctx.source.sendSystemMessage(Component.literal("Reset own nickname to default."))
+                    }
+                }
+            }
+        }
+    }
+}

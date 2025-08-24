@@ -1,0 +1,33 @@
+{
+    "schemaVersion": 1,
+    "id": "servernicknames",
+    "version": "${version}",
+    "name": "ServerNicknames",
+    "description": "because i was getting personally annoyed by the FakeName mod for Fabric.",
+    "authors": [
+        "BluSpring"
+    ],
+    "contact": {
+        "sources": "https://github.com/BluSpring/ServerNicknames"
+    },
+    "license": "MIT",
+    "icon": "assets/servernicknames/icon.png",
+    "environment": "*",
+    "entrypoints": {
+        "main": [
+            "xyz.bluspring.servernicknames.ServerNicknames"
+        ],
+        "client": [
+            "xyz.bluspring.servernicknames.client.ServerNicknamesClient"
+        ]
+    },
+    "mixins": [
+        "servernicknames.mixins.json"
+    ],
+    "depends": {
+        "fabricloader": ">=${loader_version}",
+        "fabric-language-kotlin": ">=${kotlin_loader_version}",
+        "fabric-api": "*",
+        "minecraft": "${minecraft_version}"
+    }
+}
