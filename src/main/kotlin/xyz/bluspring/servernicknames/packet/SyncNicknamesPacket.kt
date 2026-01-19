@@ -23,7 +23,7 @@ data class SyncNicknamesPacket(
         val TYPE = CustomPacketPayload.Type<SyncNicknamesPacket>(ServerNicknames.SYNC_NICKNAMES)
         val CODEC = StreamCodec.composite(
             UUIDUtil.STREAM_CODEC, SyncNicknamesPacket::player,
-            ComponentSerialization.OPTIONAL_STREAM_CO DEC, SyncNicknamesPacket::nickname,
+            ComponentSerialization.OPTIONAL_STREAM_CODEC, SyncNicknamesPacket::nickname,
             ::SyncNicknamesPacket
         )
     }

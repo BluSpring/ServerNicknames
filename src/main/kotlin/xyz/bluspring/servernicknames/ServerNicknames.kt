@@ -6,6 +6,7 @@ import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.serialization.Codec
 import de.phyrone.brig.wrapper.literal
 import de.phyrone.brig.wrapper.runs
+import me.lucko.fabric.api.permissions.v0.Permissions
 import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry
 import net.fabricmc.fabric.api.attachment.v1.AttachmentSyncPredicate
@@ -21,7 +22,7 @@ import net.minecraft.network.chat.ComponentSerialization
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerPlayer
-import net.minecraft.server.permissions.Permissions
+import net.minecraft.server.permissions.PermissionLevel
 import net.minecraft.world.entity.player.Player
 import xyz.bluspring.servernicknames.packet.SyncNicknamesPacket
 import java.io.File
@@ -50,7 +51,7 @@ class ServerNicknames : ModInitializer {
                     this.setAttached(NICKNAME, value)
 
                 if (this is ServerPlayer) {
-                    for (player in this.level().server.playerList.players) {
+                    for (player in this.level().server!!.playerList.players) {
                         player.connection.send(ClientboundPlayerInfoUpdatePacket(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME, this))
                         this.syncNickname(player)
                     }
@@ -94,8 +95,10 @@ class ServerNicknames : ModInitializer {
             dispatcher.literal("nick") {
                 literal("set") {
                     argument("name", StringArgumentType.string()) {
+                        require { Permissions.check(this, "servernicknames.commands.nick.set", true) }
+
                         argument("player", EntityArgument.players()) {
-                            require { permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER) }
+                            require { Permissions.check(this, "servernicknames.commands.nick.set.player", PermissionLevel.GAMEMASTERS) }
                             runs { ctx ->
                                 val name = StringArgumentType.getString(ctx, "name")
                                 val players = EntityArgument.getPlayers(ctx, "player")
@@ -123,9 +126,11 @@ class ServerNicknames : ModInitializer {
                 }
 
                 literal("setraw") {
+                    require { Permissions.check(this, "servernicknames.commands.nick.setraw", PermissionLevel.GAMEMASTERS) }
+
                     argument("name", ComponentArgument.textComponent(registryAccess)) {
                         argument("player", EntityArgument.players()) {
-                            require { permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER) }
+                            require { Permissions.check(this, "servernicknames.commands.nick.setraw.player", PermissionLevel.GAMEMASTERS) }
                             runs { ctx ->
                                 val name = ComponentArgument.getResolvedComponent(ctx, "name")
                                 val players = EntityArgument.getPlayers(ctx, "player")
@@ -153,7 +158,11 @@ class ServerNicknames : ModInitializer {
                 }
 
                 literal("get") {
+                    require { Permissions.check(this, "servernicknames.commands.nick.get", true) }
+
                     argument("player", EntityArgument.player()) {
+                        require { Permissions.check(this, "servernicknames.commands.nick.get.player", true) }
+
                         runs { ctx ->
                             val player = EntityArgument.getPlayer(ctx, "player")
 
@@ -182,6 +191,8 @@ class ServerNicknames : ModInitializer {
                 }
 
                 literal("realname") {
+                    require { Permissions.check(this, "servernicknames.commands.nick.realname", true) }
+
                     argument("nickname", StringArgumentType.string()) {
                         suggest { ctx ->
                             for (player in ctx.source.server.playerList.players) {
@@ -207,8 +218,10 @@ class ServerNicknames : ModInitializer {
                 }
 
                 literal("reset") {
+                    require { Permissions.check(this, "servernicknames.commands.nick.reset", true) }
+
                     argument("player", EntityArgument.players()) {
-                        require { permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER) }
+                        require { Permissions.check(this, "servernicknames.commands.nick.reset.player", PermissionLevel.GAMEMASTERS) }
 
                         runs { ctx ->
                             val players = EntityArgument.getPlayers(ctx, "player")

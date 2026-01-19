@@ -43,6 +43,8 @@ dependencies {
 
     modImplementation("net.fabricmc.fabric-api:fabric-api:${project.property("fabric_version")}")
     include(modImplementation("com.github.Phyrone:brigadier-kotlin:1.4.2")!!)
+
+    include(modImplementation("me.lucko:fabric-permissions-api:0.6.1")!!)
 }
 
 tasks.processResources {
