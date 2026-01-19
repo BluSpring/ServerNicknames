@@ -6,17 +6,16 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
 import net.minecraft.network.chat.Component
 import xyz.bluspring.servernicknames.ServerNicknames
 import xyz.bluspring.servernicknames.ServerNicknames.Companion.nickname
+import xyz.bluspring.servernicknames.packet.SyncNicknamesPacket
 import java.util.*
 
 class ServerNicknamesClient : ClientModInitializer {
     override fun onInitializeClient() {
         val queuedNicknames = Collections.synchronizedMap(mutableMapOf<UUID, Component?>())
 
-        ClientPlayNetworking.registerGlobalReceiver(ServerNicknames.SYNC_NICKNAMES) { client, handler, buf, responseSender ->
-            val uuid = buf.readUUID()
-            val nickname = if (buf.readBoolean())
-                buf.readComponent()
-            else null
+        ClientPlayNetworking.registerGlobalReceiver(SyncNicknamesPacket.TYPE) { packet, ctx ->
+            val uuid = packet.player
+            val nickname = packet.nickname.orElse(null)
 
             queuedNicknames[uuid] = nickname
         }

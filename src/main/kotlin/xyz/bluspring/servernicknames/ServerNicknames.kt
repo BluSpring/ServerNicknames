@@ -8,59 +8,57 @@ import de.phyrone.brig.wrapper.literal
 import de.phyrone.brig.wrapper.runs
 import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry
+import net.fabricmc.fabric.api.attachment.v1.AttachmentSyncPredicate
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
 import net.minecraft.commands.arguments.ComponentArgument
 import net.minecraft.commands.arguments.EntityArgument
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.ComponentSerialization
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
-import net.minecraft.resources.ResourceLocation
+import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.server.permissions.Permissions
 import net.minecraft.world.entity.player.Player
+import xyz.bluspring.servernicknames.packet.SyncNicknamesPacket
 import java.io.File
+import java.util.Optional
 
 class ServerNicknames : ModInitializer {
     companion object {
-        val NICKNAME = AttachmentRegistry.createPersistent(
-            ResourceLocation("servernicknames", "nickname"),
-            Codec.STRING
-        )
+        val NICKNAME = AttachmentRegistry.create(Identifier.fromNamespaceAndPath("servernicknames", "nickname")) {
+            it.persistent(ComponentSerialization.CODEC)
+//                .syncWith(ComponentSerialization.STREAM_CODEC, AttachmentSyncPredicate.all())
+        }
 
-        val SYNC_NICKNAMES = ResourceLocation("servernicknames", "sync")
+        val SYNC_NICKNAMES = Identifier.fromNamespaceAndPath("servernicknames", "sync")
 
         var Player.nickname: Component?
             get() {
                 if (!this.hasAttached(NICKNAME))
                     return null
 
-                return Component.Serializer.fromJson(this.getAttached(NICKNAME)!!)
+                return this.getAttached(NICKNAME)!!
             }
             set(value) {
                 if (value == null)
                     this.removeAttached(NICKNAME)
                 else
-                    this.setAttached(NICKNAME, Component.Serializer.toJson(value))
+                    this.setAttached(NICKNAME, value)
 
-                if (this.server != null && this is ServerPlayer) {
-                    for (player in this.server!!.playerList.players) {
-                        player.connection.send(ClientboundPlayerInfoUpdatePacket(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME, this as ServerPlayer))
+                if (this is ServerPlayer) {
+                    for (player in this.level().server.playerList.players) {
+                        player.connection.send(ClientboundPlayerInfoUpdatePacket(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME, this))
                         this.syncNickname(player)
                     }
                 }
             }
 
         fun Player.syncNickname(player: ServerPlayer) {
-            val buf = PacketByteBufs.create()
-            buf.writeUUID(this.uuid)
-            buf.writeBoolean(this.nickname != null)
-
-            if (this.nickname != null) {
-                buf.writeComponent(this.nickname!!)
-            }
-
-            ServerPlayNetworking.send(player, SYNC_NICKNAMES, buf)
+            ServerPlayNetworking.send(player, SyncNicknamesPacket(this.uuid, Optional.ofNullable(this.nickname)))
         }
     }
 
@@ -71,6 +69,8 @@ class ServerNicknames : ModInitializer {
         if (fakeNamesData.exists()) {
             existing = JsonParser.parseReader(fakeNamesData.reader()).asJsonObject
         }
+
+        PayloadTypeRegistry.playS2C().register(SyncNicknamesPacket.TYPE, SyncNicknamesPacket.CODEC)
 
         ServerPlayConnectionEvents.JOIN.register { listener, sender, server ->
             try {
@@ -95,7 +95,7 @@ class ServerNicknames : ModInitializer {
                 literal("set") {
                     argument("name", StringArgumentType.string()) {
                         argument("player", EntityArgument.players()) {
-                            require { hasPermission(2) }
+                            require { permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER) }
                             runs { ctx ->
                                 val name = StringArgumentType.getString(ctx, "name")
                                 val players = EntityArgument.getPlayers(ctx, "player")
@@ -123,11 +123,11 @@ class ServerNicknames : ModInitializer {
                 }
 
                 literal("setraw") {
-                    argument("name", ComponentArgument.textComponent()) {
+                    argument("name", ComponentArgument.textComponent(registryAccess)) {
                         argument("player", EntityArgument.players()) {
-                            require { hasPermission(2) }
+                            require { permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER) }
                             runs { ctx ->
-                                val name = ComponentArgument.getComponent(ctx, "name")
+                                val name = ComponentArgument.getResolvedComponent(ctx, "name")
                                 val players = EntityArgument.getPlayers(ctx, "player")
 
                                 for (player in players) {
@@ -139,7 +139,7 @@ class ServerNicknames : ModInitializer {
                         }
 
                         runs { ctx ->
-                            val name = ComponentArgument.getComponent(ctx, "name")
+                            val name = ComponentArgument.getResolvedComponent(ctx, "name")
 
                             if (!ctx.source.isPlayer) {
                                 ctx.source.sendFailure(Component.literal("You are not a player!"))
@@ -208,7 +208,7 @@ class ServerNicknames : ModInitializer {
 
                 literal("reset") {
                     argument("player", EntityArgument.players()) {
-                        require { hasPermission(2) }
+                        require { permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER) }
 
                         runs { ctx ->
                             val players = EntityArgument.getPlayers(ctx, "player")
