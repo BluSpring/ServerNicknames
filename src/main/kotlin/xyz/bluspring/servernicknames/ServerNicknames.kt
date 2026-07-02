@@ -95,6 +95,7 @@ class ServerNicknames : ModInitializer {
             dispatcher.literal("nick") {
                 literal("set") {
                     argument("name", StringArgumentType.string()) {
+                        require { this.permissions().hasPermission() }
                         require { Permissions.check(this, "servernicknames.commands.nick.set", true) }
 
                         argument("player", EntityArgument.players()) {
